@@ -46,6 +46,8 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
 }
 public sealed class ApiTests(ApiFixture app) : IClassFixture<ApiFixture>
 {
+    private static readonly Guid Category = Guid.Parse("10000000-0000-0000-0000-000000000001");
+    private static ListingRequest Draft(decimal price = 123.45m) => new("Example phone", "A sufficiently detailed description of an excellent phone", price, Category, "good", "Dubai");
     [Fact]
     public async Task AuthAndProfileProtectPrivateData()
     {
@@ -65,5 +67,52 @@ public sealed class ApiTests(ApiFixture app) : IClassFixture<ApiFixture>
         var profile = await anon.GetStringAsync("/api/profile"); Assert.Contains("Updated Name", profile); Assert.DoesNotContain("password", profile, StringComparison.OrdinalIgnoreCase);
         anon.DefaultRequestHeaders.Authorization = new("Bearer", token + "invalid");
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/profile")).StatusCode);
+    }
+    [Fact]
+    public async Task ListingCrudValidatesOwnerAndSurvivesNewClient()
+    {
+        using var owner = await app.Actor(); using var other = await app.Actor(); using var anon = app.CreateClient();
+        var create = await owner.PostAsJsonAsync("/api/listings", Draft()); Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var id = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(); var url = "/api/listings/" + id;
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await anon.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PutAsJsonAsync(url, Draft())).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.DeleteAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(url, Draft(-1))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/listings", Draft() with { CategoryId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/listings", Draft() with { Condition = "bad" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/listings", Draft(1.001m))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PutAsJsonAsync(url, Draft(99))).StatusCode);
+        using var fresh = app.CreateClient(); fresh.DefaultRequestHeaders.Authorization = owner.DefaultRequestHeaders.Authorization;
+        Assert.Contains("99", await fresh.GetStringAsync(url));
+        Assert.Equal(HttpStatusCode.OK, (await fresh.GetAsync("/api/listings?mine=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(url)).StatusCode);
+    }
+    [Fact]
+    public async Task CatalogFiltersFavoritesAndMediaWorkAgainstPostgres()
+    {
+        using var owner = await app.Actor(); using var other = await app.Actor(); using var anon = app.CreateClient();
+        var created = await owner.PostAsJsonAsync("/api/listings", Draft());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var form = new MultipartFormDataContent(); var bytes = new ByteArrayContent([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]); bytes.Headers.ContentType = new("image/png"); form.Add(bytes, "file", "../../phone.png");
+        var upload = await owner.PostAsync($"/api/listings/{id}/images", form); Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var mediaUrl = (await upload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(mediaUrl)).StatusCode); Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(mediaUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsync($"/api/listings/{id}/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsync($"/api/listings/{id}/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync(mediaUrl)).StatusCode);
+        var found = await anon.GetFromJsonAsync<JsonElement>("/api/listings?query=Example&minPrice=100&maxPrice=200&condition=good&location=Dubai&sort=price_low&pageSize=1");
+        Assert.True(found.GetProperty("total").GetInt32() >= 1); Assert.Equal(1, found.GetProperty("items").GetArrayLength());
+        Assert.Equal(HttpStatusCode.BadRequest, (await anon.GetAsync("/api/listings?pageSize=1000")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anon.GetAsync("/api/listings?sort=unknown")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PutAsync("/api/favorites/" + id, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PutAsync("/api/favorites/" + id, null)).StatusCode);
+        var favorites = await other.GetFromJsonAsync<JsonElement>("/api/favorites"); Assert.Equal(1, favorites.GetProperty("total").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync("/api/favorites/" + id)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/health/ready")).StatusCode);
+        Assert.Contains("http_request", await anon.GetStringAsync("/metrics"));
+        Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/openapi/v1.json")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/api/categories")).StatusCode);
     }
 }
