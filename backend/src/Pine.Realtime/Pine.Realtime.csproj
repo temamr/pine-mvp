@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk.Web"><ItemGroup><ProjectReference Include="../Pine.Shared/Pine.Shared.csproj"/></ItemGroup></Project>

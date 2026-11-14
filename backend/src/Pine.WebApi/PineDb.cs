@@ -1,0 +1,48 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+namespace Pine.WebApi;
+
+public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options)
+{
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Category> Categories => Set<Category>();
+    public DbSet<Listing> Listings => Set<Listing>();
+    public DbSet<Favorite> Favorites => Set<Favorite>();
+    public DbSet<Media> Media => Set<Media>();
+    public DbSet<Job> Jobs => Set<Job>();
+    public DbSet<EventLog> Events => Set<EventLog>();
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<User>().HasIndex(x => x.Email).IsUnique();
+        b.Entity<User>().Property(x => x.Email).HasMaxLength(254);
+        b.Entity<User>().Property(x => x.DisplayName).HasMaxLength(60);
+        b.Entity<Category>().HasIndex(x => x.Slug).IsUnique();
+        b.Entity<Category>().HasData(new Category { Id = Guid.Parse("10000000-0000-0000-0000-000000000001"), Name = "Phones", Slug = "phones" },
+            new Category { Id = Guid.Parse("10000000-0000-0000-0000-000000000002"), Name = "Computers", Slug = "computers" });
+        b.Entity<Listing>().Property(x => x.Price).HasPrecision(12, 2);
+        b.Entity<Listing>().HasIndex(x => new { x.Status, x.CreatedAt });
+        b.Entity<Listing>().HasIndex(x => new { x.CategoryId, x.Price });
+        b.Entity<Listing>().HasIndex(x => new { x.SellerId, x.UpdatedAt });
+        b.Entity<Listing>().HasOne<User>().WithMany().HasForeignKey(x => x.SellerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Listing>().HasOne<Category>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Favorite>().HasKey(x => new { x.UserId, x.ListingId });
+        b.Entity<Favorite>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
+        b.Entity<Favorite>().HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId);
+        b.Entity<Media>().HasIndex(x => new { x.ListingId, x.Position });
+        b.Entity<Media>().HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId);
+        b.Entity<Job>().HasIndex(x => new { x.Status, x.NextRunAt, x.LeaseUntil });
+        b.Entity<EventLog>().HasIndex(x => new { x.EntityId, x.CreatedAt });
+    }
+    public void Record(string name, Guid entity, Guid actor) => Events.Add(new EventLog { Name = name, EntityId = entity, ActorId = actor });
+}
+public sealed class DbFactory : IDesignTimeDbContextFactory<PineDb>
+{
+    public PineDb CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<PineDb>()
+        .UseNpgsql(Environment.GetEnvironmentVariable("ConnectionStrings__Database") ?? "Host=localhost;Database=pine;Username=pine").Options);
+}
+public sealed class DatabaseHealth(PineDb db) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+        => await db.Database.CanConnectAsync(cancellationToken) ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy("Database unavailable");
+}

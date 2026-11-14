@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/TestResults
+.env
+media
+
+README.md
+docs
+k8s
+scripts
