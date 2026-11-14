@@ -34,6 +34,18 @@ var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => { if (origins.Length > 0) p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod(); }));
 var app = builder.Build();
 app.UseExceptionHandler();
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next(context);
+    }
+    catch (DbUpdateConcurrencyException) when (!context.Response.HasStarted)
+    {
+        await Results.Problem(statusCode: StatusCodes.Status409Conflict,
+            title: "The resource changed during this request").ExecuteAsync(context);
+    }
+});
 app.UsePineHosting();
 app.UseCors();
 app.UseAuthentication();

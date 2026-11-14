@@ -15,6 +15,8 @@ public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<HiddenConversation> HiddenConversations => Set<HiddenConversation>();
+    public DbSet<Deal> Deals => Set<Deal>();
+    public DbSet<Offer> Offers => Set<Offer>();
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<User>().HasIndex(x => x.Email).IsUnique();
@@ -48,6 +50,17 @@ public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options
         b.Entity<HiddenConversation>().HasKey(x => new { x.ConversationId, x.UserId });
         b.Entity<HiddenConversation>().HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId);
         b.Entity<HiddenConversation>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
+        b.Entity<Listing>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<Offer>().Property(x => x.Amount).HasPrecision(12, 2);
+        b.Entity<Offer>().HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId);
+        b.Entity<Offer>().HasOne<User>().WithMany().HasForeignKey(x => x.SenderId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Offer>().HasIndex(x => new { x.ConversationId, x.CreatedAt, x.Id });
+        b.Entity<Offer>().HasIndex(x => x.ConversationId).IsUnique().HasFilter("\"Status\" = 'open'");
+        b.Entity<Deal>().HasIndex(x => x.ListingId).IsUnique();
+        b.Entity<Deal>().HasIndex(x => x.OfferId).IsUnique();
+        b.Entity<Deal>().Property(x => x.Amount).HasPrecision(12, 2);
+        b.Entity<Deal>().HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Deal>().HasOne<Offer>().WithMany().HasForeignKey(x => x.OfferId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<EventLog>().HasIndex(x => new { x.EntityId, x.CreatedAt });
     }
     public void Record(string name, Guid entity, Guid actor) => Events.Add(new EventLog { Name = name, EntityId = entity, ActorId = actor });

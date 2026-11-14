@@ -163,4 +163,53 @@ public sealed class ApiTests(ApiFixture app) : IClassFixture<ApiFixture>
         Assert.Equal(0, (await buyer.GetFromJsonAsync<JsonElement>("/api/conversations")).GetArrayLength());
         Assert.Equal(1, (await seller.GetFromJsonAsync<JsonElement>("/api/conversations")).GetArrayLength());
     }
+
+    [Fact]
+    public async Task NegotiationReservesOneDealEvenForCompetingBuyers()
+    {
+        using var seller = await app.Actor();
+        using var buyer = await app.Actor();
+        using var rival = await app.Actor();
+        using var stranger = await app.Actor();
+        var listing = await CreatedId(await seller.PostAsJsonAsync("/api/listings", Draft()));
+        Assert.Equal(HttpStatusCode.NoContent, (await seller.PostAsync($"/api/listings/{listing}/publish", null)).StatusCode);
+        var first = await CreatedId(await buyer.PostAsJsonAsync("/api/conversations", new { listingId = listing }));
+        var second = await CreatedId(await rival.PostAsJsonAsync("/api/conversations", new { listingId = listing }));
+        var url = $"/api/conversations/{first}/offers";
+        var rivalUrl = $"/api/conversations/{second}/offers";
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await seller.PostAsJsonAsync(url, new { amount = 90 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await buyer.PostAsJsonAsync(url, new { amount = 90.001m })).StatusCode);
+        var rejected = await CreatedId(await buyer.PostAsJsonAsync(url, new { amount = 80 }));
+        Assert.Equal(HttpStatusCode.Forbidden, (await buyer.PostAsync($"{url}/{rejected}/decline", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await seller.PostAsync($"{url}/{rejected}/decline", null)).StatusCode);
+        var offer = await CreatedId(await buyer.PostAsJsonAsync(url, new { amount = 90 }));
+        Assert.Equal(HttpStatusCode.Conflict, (await buyer.PostAsJsonAsync(url, new { amount = 91 })).StatusCode);
+        var counter = await CreatedId(await seller.PostAsJsonAsync($"{url}/{offer}/counter", new { amount = 95 }));
+        Assert.Equal(HttpStatusCode.Conflict, (await seller.PostAsync($"{url}/{offer}/accept", null)).StatusCode);
+        var competing = await CreatedId(await rival.PostAsJsonAsync(rivalUrl, new { amount = 96 }));
+        var acceptCounter = $"{url}/{counter}/accept";
+        var acceptRival = $"{rivalUrl}/{competing}/accept";
+        var results = await Task.WhenAll(buyer.PostAsync(acceptCounter, null), seller.PostAsync(acceptRival, null));
+        var winner = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        var deal = (await winner.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deal");
+        var repeat = winner == results[0] ? await buyer.PostAsync(acceptCounter, null) : await seller.PostAsync(acceptRival, null);
+        Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+        Assert.Equal(deal.GetProperty("id").GetGuid(),
+            (await repeat.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deal").GetProperty("id").GetGuid());
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PineDb>();
+        Assert.Equal(1, await db.Deals.CountAsync(d => d.ListingId == listing));
+        Assert.Equal("reserved", (await db.Listings.SingleAsync(l => l.Id == listing)).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await seller.DeleteAsync($"/api/listings/{listing}")).StatusCode);
+        var history = await buyer.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(3, history.GetArrayLength());
+    }
+
+    private static async Task<Guid> CreatedId(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
 }

@@ -6,7 +6,7 @@ if not files: raise SystemExit('No coverage report found')
 report=max(files,key=lambda p:p.stat().st_mtime)
 # Business behavior includes HTTP command/query handlers, authentication and media validation,
 # as well as domain rules. Exclude migrations and infrastructure, not untested branches.
-scope={'Controllers.cs','Models.cs','Security.cs','MediaController.cs','Chat.cs'}
+scope={'Controllers.cs','Models.cs','Security.cs','MediaController.cs','Chat.cs','Offers.cs'}
 lines={}
 for cls in ET.parse(report).findall('.//class'):
  filename=cls.get('filename','')
