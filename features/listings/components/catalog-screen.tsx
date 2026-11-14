@@ -1,5 +1,8 @@
 "use client";
 
+import { pineEnabled } from "@/lib/pine/mode";
+import { pineCategories } from "@/lib/pine/api";
+import { pineCatalog, togglePineFavorite } from "@/lib/pine/listings";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Filter, Search, SlidersHorizontal, Sparkles } from "lucide-react";
@@ -32,13 +35,15 @@ const sortLabel: Record<SortMode, string> = {
   price_high: "Цена выше"
 };
 
+const pageSize = 24;
+
 const conditions: ListingCondition[] = ["new", "like_new", "good", "fair", "for_parts"];
 
 export function CatalogScreen() {
   const router = useRouter();
   const { toast } = useToast();
   const { language } = useLanguage();
-  const supabaseEnabled = isSupabaseConfigured();
+  const supabaseEnabled = pineEnabled || isSupabaseConfigured();
   const mockListings = usePineStore((state) => state.listings);
   const toggleFavorite = usePineStore((state) => state.toggleFavorite);
   const startConversation = usePineStore((state) => state.startConversation);
@@ -50,6 +55,8 @@ export function CatalogScreen() {
   const [sort, setSort] = React.useState<SortMode>("relevance");
   const [condition, setCondition] = React.useState<ListingCondition | "all">("all");
   const [maxPrice, setMaxPrice] = React.useState("");
+  const [page, setPage] = React.useState(1);
+  const [total, setTotal] = React.useState(0);
   const [preview, setPreview] = React.useState<Listing | null>(null);
   const [loading, setLoading] = React.useState(false);
   const categories = supabaseEnabled ? supabaseCategories : mockCategories;
@@ -63,14 +70,14 @@ export function CatalogScreen() {
     let active = true;
     setSupabaseLoading(true);
 
-    fetchSupabaseCatalogData()
+    (pineEnabled ? pineCategories().then(categories => ({ categories, listings: [] })) : fetchSupabaseCatalogData())
       .then((data) => {
         if (!active) {
           return;
         }
 
         setSupabaseCategories(data.categories);
-        setSupabaseListings(data.listings);
+        if (!pineEnabled) setSupabaseListings(data.listings);
       })
       .catch((error) => {
         toast({
@@ -79,7 +86,7 @@ export function CatalogScreen() {
         });
       })
       .finally(() => {
-        if (active) {
+        if (active && !pineEnabled) {
           setSupabaseLoading(false);
         }
       });
@@ -90,12 +97,39 @@ export function CatalogScreen() {
   }, [supabaseEnabled, toast]);
 
   React.useEffect(() => {
+    if (!pineEnabled) return;
+    let active = true;
+    setSupabaseLoading(true);
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      if (query.trim()) params.set("query", query.trim().slice(0, 200));
+      if (categoryId !== "all") params.set("categoryId", categoryId);
+      if (condition !== "all") params.set("condition", condition);
+      if (sort !== "relevance") params.set("sort", sort);
+      const price = Number(maxPrice);
+      if (maxPrice.trim() && Number.isFinite(price) && price >= 0) params.set("maxPrice", String(price));
+      pineCatalog(params).then(result => {
+        if (!active) return;
+        setTotal(result.total);
+        setSupabaseListings(result.listings);
+      }).catch(error => {
+        if (!active) return;
+        setTotal(0);
+        setSupabaseListings([]);
+        toast({ title: "Не удалось загрузить каталог", description: error.message });
+      }).finally(() => { if (active) setSupabaseLoading(false); });
+    }, 220);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [categoryId, condition, maxPrice, page, query, sort, toast]);
+
+  React.useEffect(() => {
     setLoading(true);
     const timeout = window.setTimeout(() => setLoading(false), 220);
     return () => window.clearTimeout(timeout);
   }, [query, categoryId, sort, condition, maxPrice]);
 
   const filteredListings = React.useMemo(() => {
+    if (pineEnabled) return listings;
     const normalized = query.trim().toLowerCase();
     const max = maxPrice.trim() ? Number(maxPrice) || Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
     const result = listings.filter((listing) => {
@@ -126,7 +160,7 @@ export function CatalogScreen() {
   }, [categoryId, condition, listings, maxPrice, query, sort]);
 
   React.useEffect(() => {
-    if (!supabaseEnabled || query.trim().length < 2) {
+    if (pineEnabled || !supabaseEnabled || query.trim().length < 2) {
       return;
     }
 
@@ -144,7 +178,7 @@ export function CatalogScreen() {
   }, [filteredListings.length, query, supabaseEnabled]);
 
   React.useEffect(() => {
-    if (!supabaseEnabled) {
+    if (pineEnabled || !supabaseEnabled) {
       return;
     }
 
@@ -192,7 +226,7 @@ export function CatalogScreen() {
     }
 
     try {
-      const result = await toggleSupabaseFavorite(listingId);
+      const result = pineEnabled ? await togglePineFavorite(listingId, listings.some(item => item.id === listingId && item.isFavorite)) : await toggleSupabaseFavorite(listingId);
 
       if (result.requiresAuth) {
         router.push("/auth/sign-in?redirectTo=/");
@@ -231,7 +265,7 @@ export function CatalogScreen() {
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] lg:w-[34rem]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} className="pl-9" placeholder="iPhone, MacBook, RTX, PlayStation" />
+              <Input value={query} onChange={(event) => { setPage(1); setQuery(event.target.value); }} className="pl-9" placeholder="iPhone, MacBook, RTX, PlayStation" />
             </div>
             <Sheet>
               <SheetTrigger asChild>
@@ -247,13 +281,13 @@ export function CatalogScreen() {
                 <div className="mt-6 grid gap-5">
                   <label className="grid gap-2 text-sm font-medium">
                     Максимальная цена
-                    <Input value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} inputMode="numeric" />
+                    <Input value={maxPrice} onChange={(event) => { setPage(1); setMaxPrice(event.target.value); }} inputMode="numeric" />
                   </label>
                   <label className="grid gap-2 text-sm font-medium">
                     Состояние
                     <select
                       value={condition}
-                      onChange={(event) => setCondition(event.target.value as ListingCondition | "all")}
+                      onChange={(event) => { setPage(1); setCondition(event.target.value as ListingCondition | "all"); }}
                       className="h-11 rounded-lg border bg-background px-3 text-sm"
                     >
                       <option value="all">Любое</option>
@@ -268,7 +302,7 @@ export function CatalogScreen() {
                     Сортировка
                     <select
                       value={sort}
-                      onChange={(event) => setSort(event.target.value as SortMode)}
+                      onChange={(event) => { setPage(1); setSort(event.target.value as SortMode); }}
                       className="h-11 rounded-lg border bg-background px-3 text-sm"
                     >
                       {(Object.keys(sortLabel) as SortMode[]).map((item) => (
@@ -283,6 +317,7 @@ export function CatalogScreen() {
                   <Button
                     variant="outline"
                     onClick={() => {
+                      setPage(1);
                       setCategoryId("all");
                       setCondition("all");
                       setMaxPrice("");
@@ -302,7 +337,7 @@ export function CatalogScreen() {
         <div className="flex gap-2 overflow-x-auto pb-1">
           <button
             className={categoryId === "all" ? "rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white" : "rounded-lg border bg-white px-3 py-2 text-sm font-semibold"}
-            onClick={() => setCategoryId("all")}
+            onClick={() => { setPage(1); setCategoryId("all"); }}
           >
             Все
           </button>
@@ -310,7 +345,7 @@ export function CatalogScreen() {
             <button
               key={category.id}
               className={categoryId === category.id ? "shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white" : "shrink-0 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"}
-              onClick={() => setCategoryId(category.id)}
+              onClick={() => { setPage(1); setCategoryId(category.id); }}
             >
               {category.name}
             </button>
@@ -319,7 +354,7 @@ export function CatalogScreen() {
 
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
-            {language === "en" ? `${filteredListings.length} listings` : `${filteredListings.length} объявлений`}
+            {language === "en" ? `${pineEnabled ? total : filteredListings.length} listings` : `${pineEnabled ? total : filteredListings.length} объявлений`}
           </p>
           <Badge variant="outline" className="bg-white">
             {sortLabel[sort]}
@@ -345,9 +380,14 @@ export function CatalogScreen() {
             ))}
           </Stagger>
         )}
+        {pineEnabled && !supabaseLoading && total === 0 && <p>По вашему запросу ничего не найдено.</p>}
+        {pineEnabled && total > pageSize && <div className="flex gap-2">
+          <Button variant="outline" disabled={supabaseLoading || page === 1} onClick={() => setPage(page - 1)}>Назад</Button>
+          <Button variant="outline" disabled={supabaseLoading || page * pageSize >= total} onClick={() => setPage(page + 1)}>Далее</Button>
+        </div>}
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2">
+      {!pineEnabled && <section className="grid gap-4 lg:grid-cols-2">
         <Card className="bg-white/92">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -391,7 +431,7 @@ export function CatalogScreen() {
             ))}
           </CardContent>
         </Card>
-      </section>
+      </section>}
 
       <ListingQuickPreview
         listing={preview}

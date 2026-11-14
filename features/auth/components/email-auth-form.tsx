@@ -10,12 +10,16 @@ import { useToast } from "@/components/ui/toast";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
+import { pineEnabled } from "@/lib/pine/mode";
+import { pine } from "@/lib/pine/api";
+
 type EmailAuthMode = "sign-in" | "sign-up";
 
 export function EmailAuthForm({ mode }: { mode: EmailAuthMode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
+  const [displayName, setDisplayName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
@@ -26,7 +30,7 @@ export function EmailAuthForm({ mode }: { mode: EmailAuthMode }) {
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!configured) {
+    if (!configured && !pineEnabled) {
       toast({ title: "Вход пока недоступен", description: "Проверьте настройки проекта и перезапустите сайт." });
       return;
     }
@@ -40,6 +44,20 @@ export function EmailAuthForm({ mode }: { mode: EmailAuthMode }) {
     }
 
     setLoading(true);
+    if (pineEnabled) {
+      try {
+        await pine(mode === "sign-up" ? "auth/register" : "auth/login", "POST",
+          mode === "sign-up" ? { email, password, displayName } : { email, password });
+        const target = new URL(redirectTo.startsWith("/") ? redirectTo : "/profile", window.location.origin);
+        window.location.assign(target.origin === window.location.origin && target.pathname !== "/onboarding"
+          ? target.href : "/profile");
+      } catch (error) {
+        toast({ title: "Не удалось войти", description: error instanceof Error ? error.message : undefined });
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     const supabase = createSupabaseBrowserClient();
     const result =
       mode === "sign-in"
@@ -94,18 +112,23 @@ export function EmailAuthForm({ mode }: { mode: EmailAuthMode }) {
 
   return (
     <form className="grid gap-4" onSubmit={submit}>
+      {pineEnabled && mode === "sign-up" && (
+        <label className="grid gap-2 text-sm font-medium">Имя
+          <Input value={displayName} onChange={event => setDisplayName(event.target.value)} minLength={2} maxLength={60} required />
+        </label>
+      )}
       <label className="grid gap-2 text-sm font-medium">
         Email
         <Input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" required />
       </label>
       <label className="grid gap-2 text-sm font-medium">
-        Password
+        {pineEnabled ? "Пароль" : "Password"}
         <Input
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           type="password"
           autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
-          minLength={6}
+          minLength={pineEnabled && mode === "sign-up" ? 12 : 6}
           required
         />
       </label>

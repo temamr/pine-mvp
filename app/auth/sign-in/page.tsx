@@ -1,3 +1,4 @@
+import { pineEnabled } from "@/lib/pine/mode";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AuthCard } from "@/features/auth/components/auth-card";
@@ -12,8 +13,8 @@ export default function SignInPage() {
       footer={
         <>
           Нет аккаунта? <Link href="/auth/sign-up" className="font-semibold text-primary">Создать</Link>
-          {" · "}
-          <Link href="/auth/phone" className="font-semibold text-primary">Войти по телефону</Link>
+          {!pineEnabled && " · "}
+          {!pineEnabled && <Link href="/auth/phone" className="font-semibold text-primary">Войти по телефону</Link>}
         </>
       }
     >

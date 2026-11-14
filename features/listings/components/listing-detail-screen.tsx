@@ -1,5 +1,8 @@
 "use client";
 
+import { pineEnabled } from "@/lib/pine/mode";
+import { pine } from "@/lib/pine/api";
+import { pineDetails, togglePineFavorite } from "@/lib/pine/listings";
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -40,7 +43,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
   const router = useRouter();
   const { toast } = useToast();
   const { language } = useLanguage();
-  const supabaseEnabled = isSupabaseConfigured();
+  const supabaseEnabled = pineEnabled || isSupabaseConfigured();
   const listings = usePineStore((state) => state.listings);
   const toggleFavorite = usePineStore((state) => state.toggleFavorite);
   const startConversation = usePineStore((state) => state.startConversation);
@@ -70,7 +73,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
     let active = true;
     setRemoteLoading(true);
 
-    fetchSupabaseListingDetails(listingId)
+    (pineEnabled ? pineDetails(listingId) : fetchSupabaseListingDetails(listingId))
       .then((data) => {
         if (!active) {
           return;
@@ -82,7 +85,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
         setFavoriteCount(data?.favoriteCount ?? 0);
         setViewerId(data?.userId ?? null);
 
-        if (data?.listing && data.userId !== data.listing.sellerId) {
+        if (!pineEnabled && data?.listing && data.userId !== data.listing.sellerId) {
           void trackSupabaseListingView(data.listing.id);
         }
       })
@@ -148,7 +151,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
   async function handleStartChat() {
     if (supabaseEnabled) {
       try {
-        const conversationId = await startSupabaseConversation(currentListing.id);
+        const conversationId = pineEnabled ? (await pine<{ id: string }>("conversations", "POST", { listingId: currentListing.id })).id : await startSupabaseConversation(currentListing.id);
         router.push(`/chat/${conversationId}`);
       } catch (error) {
         const description = error instanceof Error ? error.message : "Попробуйте еще раз.";
@@ -182,7 +185,12 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
       }
 
       try {
-        const conversationId = await startSupabaseConversation(currentListing.id);
+        const conversationId = pineEnabled ? (await pine<{ id: string }>("conversations", "POST", { listingId: currentListing.id })).id : await startSupabaseConversation(currentListing.id);
+        if (pineEnabled) {
+          await pine(`conversations/${conversationId}/offers`, "POST", { amount });
+          router.push(`/chat/${conversationId}`);
+          return;
+        }
         const thread = await loadSupabaseThread(conversationId);
 
         if (!thread.conversation) {
@@ -276,7 +284,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
     }
 
     try {
-      const result = await toggleSupabaseFavorite(listingIdToToggle);
+      const result = pineEnabled ? await togglePineFavorite(listingIdToToggle, Boolean(listing?.isFavorite)) : await toggleSupabaseFavorite(listingIdToToggle);
 
       if (result.requiresAuth) {
         router.push(`/auth/sign-in?redirectTo=/listings/${listingIdToToggle}`);
@@ -306,7 +314,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
         <section className="grid gap-3">
           <div className="relative aspect-[4/3] overflow-hidden rounded-lg border bg-muted shadow-soft">
             {activeImage ? (
-              <Image src={activeImage.url} alt={activeImage.alt} fill className="object-cover" sizes="(max-width: 1024px) 100vw, 55vw" priority />
+              <Image unoptimized={pineEnabled} src={activeImage.url} alt={activeImage.alt} fill className="object-cover" sizes="(max-width: 1024px) 100vw, 55vw" priority />
             ) : (
               <div className="flex h-full items-center justify-center bg-gradient-to-br from-primary/10 via-secondary/30 to-background text-center text-muted-foreground">
                 <div className="grid gap-2">
@@ -327,7 +335,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
                 className={index === imageIndex ? "relative aspect-[4/3] overflow-hidden rounded-lg ring-2 ring-primary" : "relative aspect-[4/3] overflow-hidden rounded-lg border"}
                 onClick={() => setImageIndex(index)}
               >
-                <Image src={image.url} alt={image.alt} fill className="object-cover" sizes="160px" />
+                <Image unoptimized={pineEnabled} src={image.url} alt={image.alt} fill className="object-cover" sizes="160px" />
               </button>
             ))}
           </div>
@@ -352,21 +360,21 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
               <p className="text-3xl font-bold">{formatMoney(listing.price)}</p>
               {canEditListing ? (
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg border bg-background p-4">
+                  {!pineEnabled && <div className="rounded-lg border bg-background p-4">
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
                       <BarChart3 className="h-4 w-4 text-primary" />
                       Просмотры
                     </div>
                     <p className="mt-2 text-2xl font-bold">{listing.viewsCount}</p>
-                  </div>
-                  <div className="rounded-lg border bg-background p-4">
+                  </div>}
+                  {!pineEnabled && <div className="rounded-lg border bg-background p-4">
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
                       <Heart className="h-4 w-4 text-primary" />
                       В избранном
                     </div>
                     <p className="mt-2 text-2xl font-bold">{favoriteCount}</p>
-                  </div>
-                  {canEditListing && listing.status !== "sold" ? (
+                  </div>}
+                  {canEditListing && listing.status !== "sold" && (!pineEnabled || listing.status !== "reserved") ? (
                     <Button asChild className="sm:col-span-2">
                       <Link href={`/sell?edit=${listing.id}`}>
                         <Pencil className="h-4 w-4" />
@@ -383,7 +391,7 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
                   </Button>
                   <Dialog>
                     <DialogTrigger asChild>
-                      <Button variant="secondary">
+                      <Button variant="secondary" disabled={pineEnabled && listing.status !== "published"}>
                         <Tag className="h-4 w-4" />
                         Предложить цену
                       </Button>
@@ -403,10 +411,10 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
                             Предложение заметно ниже цены. Мягкий старт часто повышает шанс ответа.
                           </div>
                         ) : null}
-                        <label className="grid gap-2 text-sm font-medium">
+                        {!pineEnabled && <label className="grid gap-2 text-sm font-medium">
                           Сообщение
                           <Textarea value={offerMessage} onChange={(event) => setOfferMessage(event.target.value)} />
-                        </label>
+                        </label>}
                       </div>
                       <DialogFooter>
                         <Button onClick={handleOffer}>Отправить оффер</Button>
@@ -430,32 +438,32 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
                     <AvatarFallback>{(seller?.displayName ?? "PP").slice(0, 2)}</AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
-                    <Link
+                    {pineEnabled ? <p className="truncate font-semibold">{seller?.displayName ?? "Продавец Pine"}</p> : <Link
                       href={seller ? `/users/${seller.id}` : "#"}
                       className="block truncate font-semibold hover:text-primary"
                     >
                       {seller?.displayName ?? "Продавец Pine"}
-                    </Link>
-                    <p className="text-sm text-muted-foreground">
+                    </Link>}
+                    {!pineEnabled && <p className="text-sm text-muted-foreground">
                       {language === "en"
                         ? `${seller?.completedDealsCount ?? 0} completed deals`
                         : `${seller?.completedDealsCount ?? 0} завершенных сделок`}
-                    </p>
+                    </p>}
                   </div>
                 </div>
-                <Badge variant="success">
+                {!pineEnabled && <Badge variant="success">
                   <Star className="mr-1 h-3 w-3 fill-current" />
                   {seller?.rating ?? 4.8}
-                </Badge>
+                </Badge>}
               </div>
-              <div className="flex items-center gap-2 rounded-lg bg-background p-3 text-sm text-muted-foreground">
+              {!pineEnabled && <div className="flex items-center gap-2 rounded-lg bg-background p-3 text-sm text-muted-foreground">
                 <ShieldCheck className="h-4 w-4 text-primary" />
                 {seller?.verificationStatus === "trusted" ? "Проверенный продавец" : "Профиль подтвержден"}
-              </div>
+              </div>}
             </CardContent>
           </Card>
 
-          {!isOwnListing ? (
+          {!pineEnabled && !isOwnListing ? (
             <Sheet>
               <SheetTrigger asChild>
                 <Button variant="outline">
@@ -527,9 +535,9 @@ export function ListingDetailScreen({ listingId }: { listingId: string }) {
         </CardHeader>
         <CardContent>
             <p className="font-semibold">{listing.location.label}</p>
-            <p className="mt-2 text-sm text-muted-foreground">
+            {!pineEnabled && <p className="mt-2 text-sm text-muted-foreground">
               Город: {listing.location.city || "не указан"} · Регион: {listing.location.region || "не указан"} · Страна: {listing.location.country || "не указана"}
-            </p>
+            </p>}
         </CardContent>
       </Card>
       </section>

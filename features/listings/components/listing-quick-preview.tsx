@@ -47,7 +47,7 @@ export function ListingQuickPreview({
             <div className="grid gap-4 sm:grid-cols-[0.9fr_1.1fr]">
               <div className="relative aspect-square overflow-hidden rounded-lg bg-muted">
                 {image ? (
-                  <Image src={image.url} alt={image.alt} fill className="object-cover" sizes="320px" />
+                  <Image unoptimized={image.url.startsWith("/api/pine/")} src={image.url} alt={image.alt} fill className="object-cover" sizes="320px" />
                 ) : null}
               </div>
               <div className="grid content-start gap-3">

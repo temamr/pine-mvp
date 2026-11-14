@@ -173,3 +173,18 @@ NEXT_PUBLIC_DATA_SOURCE=supabase
 - Rich media upload в chat пока упрощен.
 - Реальный payment provider / escrow не подключен.
 - Управление staff roles пока делается напрямую через Supabase.
+
+### Локальная демонстрация с ASP.NET Core
+
+Из корня репозитория запустите PostgreSQL и бэкенд через Docker Compose, затем фронтенд. При повторном запуске пропустите `make -C backend init`, если файл `backend/.env` уже создан.
+
+```sh
+make -C backend init
+make -C backend up
+npm ci
+NEXT_PUBLIC_DATA_SOURCE=pine PINE_API_URL=http://127.0.0.1:5080 npm run dev -- --hostname localhost
+```
+
+Откройте [http://localhost:3000](http://localhost:3000) и заведите два аккаунта в разных профилях браузера. Продавец публикует объявление, покупатель открывает его из ленты, пишет продавцу и предлагает цену. Продавец открывает диалог из раздела «Чаты» и принимает предложение или называет встречную цену. После принятия предложения товар отображается как зарезервированный.
+
+Сообщения и предложения в открытом диалоге обновляются периодическими HTTP-запросами. Перенос RabbitMQ, MassTransit и транзакционного outbox записан в [плане спринтов](backend/docs/sprint-plan.md).

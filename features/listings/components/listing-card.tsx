@@ -25,6 +25,7 @@ export function ListingCard({ listing, onFavoriteClick, onQuickPreview }: Listin
           {primaryImage ? (
             <Image
               src={primaryImage.url}
+              unoptimized={primaryImage.url.startsWith("/api/pine/")}
               alt={primaryImage.alt}
               fill
               className="object-cover transition-transform duration-300 group-hover:scale-105"

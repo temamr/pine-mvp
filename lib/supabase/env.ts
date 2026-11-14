@@ -1,3 +1,4 @@
+import { pineEnabled } from "@/lib/pine/mode";
 export function getSupabaseBrowserEnv() {
   return {
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -13,7 +14,7 @@ export function getMapsBrowserEnv() {
 
 export function isSupabaseConfigured() {
   const env = getSupabaseBrowserEnv();
-  return Boolean(env.url && env.anonKey);
+  return !pineEnabled && Boolean(env.url && env.anonKey);
 }
 
 export function assertSupabaseBrowserEnv() {

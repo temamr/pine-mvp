@@ -1,3 +1,4 @@
+import { pineEnabled } from "@/lib/pine/mode";
 import {
   BarChart3,
   Heart,
@@ -33,6 +34,7 @@ export function getPrimaryNavItems() {
 }
 
 export function getSecondaryNavItems(role: ProfileRole) {
+  if (pineEnabled) return [];
   const isStaff = role === "admin" || role === "moderator";
 
   if (isStaff) {

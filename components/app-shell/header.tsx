@@ -24,16 +24,25 @@ import { useSupabaseSession } from "@/features/auth/components/use-supabase-sess
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { PINE_BRAND } from "@/lib/theme";
 
+import { pineEnabled } from "@/lib/pine/mode";
+import { pine } from "@/lib/pine/api";
+import { usePineProfile } from "@/lib/pine/session";
+
 export function Header() {
   const router = useRouter();
   const { toast } = useToast();
-  const { configured, loading, user, profile } = useSupabaseSession();
+  const session = useSupabaseSession();
+  const pineSession = usePineProfile();
+  const configured = pineEnabled || session.configured;
+  const loading = pineEnabled ? pineSession.loading : session.loading;
+  const user = pineEnabled ? pineSession.profile : session.user;
+  const profile = pineEnabled ? null : session.profile;
   const userId = user?.id ?? null;
   const [unreadNotifications, setUnreadNotifications] = React.useState(0);
   const [favoritesCount, setFavoritesCount] = React.useState(0);
   const primaryNavItems = getPrimaryNavItems();
   const secondaryNavItems = getSecondaryNavItems(profile?.role);
-  const displayName = configured ? profile?.display_name ?? user?.email ?? "Пользователь Pine" : "Eli Parker";
+  const displayName = configured ? pineSession.profile?.displayName ?? profile?.display_name ?? user?.email ?? "Пользователь Pine" : "Eli Parker";
   const avatarUrl = configured
     ? profile?.avatar_url ?? undefined
     : "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=160&q=80";
@@ -45,7 +54,7 @@ export function Header() {
     .toUpperCase();
 
   React.useEffect(() => {
-    if (!configured || !userId) {
+    if (pineEnabled || !configured || !userId) {
       setUnreadNotifications(0);
       setFavoritesCount(0);
       return;
@@ -105,6 +114,15 @@ export function Header() {
   }, [configured, userId]);
 
   async function signOut() {
+    if (pineEnabled) {
+      try {
+        await pine("auth/logout", "POST");
+        window.location.assign("/");
+      } catch {
+        toast({ title: "Не удалось выйти" });
+      }
+      return;
+    }
     if (!configured) {
       toast({ title: "Демо-режим", description: "Вход станет доступен после настройки проекта." });
       return;
@@ -177,7 +195,7 @@ export function Header() {
           </Link>
         </Button>
 
-        <Button asChild variant="ghost" size="icon" aria-label="Уведомления" className="relative">
+        {!pineEnabled && <Button asChild variant="ghost" size="icon" aria-label="Уведомления" className="relative">
           <Link href="/notifications">
             <Bell className="h-5 w-5" />
             {unreadNotifications ? (
@@ -186,7 +204,7 @@ export function Header() {
               </Badge>
             ) : null}
           </Link>
-        </Button>
+        </Button>}
 
         {configured && !loading && !user ? (
           <Button asChild variant="outline">
@@ -207,7 +225,7 @@ export function Header() {
                 <Link href="/profile">Профиль</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/onboarding">Редактировать профиль</Link>
+                <Link href={pineEnabled ? "/profile" : "/onboarding"}>Редактировать профиль</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href="/profile/listings">Мои объявления</Link>

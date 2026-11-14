@@ -1,5 +1,8 @@
 "use client";
 
+import { pineEnabled } from "@/lib/pine/mode";
+import { pineCategories, pineListing } from "@/lib/pine/api";
+import { savePineListing } from "@/lib/pine/listings";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Loader2, Sparkles, UploadCloud } from "lucide-react";
@@ -42,16 +45,18 @@ export function SellWizardScreen() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
-  const supabaseEnabled = isSupabaseConfigured();
+  const supabaseEnabled = pineEnabled || isSupabaseConfigured();
+  const createdId = React.useRef<string>();
+  const uploadedFiles = React.useRef(new Set<File>());
   const editingListingId = searchParams.get("edit");
   const createListing = usePineStore((state) => state.createListing);
   const [step, setStep] = React.useState(0);
   const [errors, setErrors] = React.useState<ErrorState>({});
   const [saving, setSaving] = React.useState(false);
-  const [categories, setCategories] = React.useState<Category[]>(mockCategories);
+  const [categories, setCategories] = React.useState<Category[]>(pineEnabled ? [] : mockCategories);
   const [imageFiles, setImageFiles] = React.useState<Array<File | null>>([]);
   const [draft, setDraft] = React.useState<DraftState>({
-    categoryId: mockCategories[0]?.id ?? "",
+    categoryId: pineEnabled ? "" : mockCategories[0]?.id ?? "",
     title: "",
     description: "",
     price: "",
@@ -67,17 +72,14 @@ export function SellWizardScreen() {
     }
 
     let active = true;
-    const { repositories } = getSupabaseListingsClient();
-
-    repositories.listings
-      .categories()
+    (pineEnabled ? pineCategories() : getSupabaseListingsClient().repositories.listings.categories())
       .then((items) => {
         if (!active) {
           return;
         }
 
         setCategories(items);
-        if (items[0]) {
+        if (items[0] && !editingListingId) {
           update("categoryId", items[0].id);
         }
       })
@@ -93,7 +95,7 @@ export function SellWizardScreen() {
     };
     // update intentionally omitted because it mutates draft state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supabaseEnabled, toast]);
+  }, [editingListingId, supabaseEnabled, toast]);
 
   React.useEffect(() => {
     if (!supabaseEnabled || !editingListingId) {
@@ -103,7 +105,10 @@ export function SellWizardScreen() {
     let active = true;
     setSaving(true);
 
-    fetchEditableSupabaseListing(editingListingId)
+    (pineEnabled ? pineListing(editingListingId).then(({ listing }) => ({
+      ...listing, price: String(listing.price.amount), locationLabel: listing.location.label,
+      imageUrls: listing.images.map(image => image.url)
+    })) : fetchEditableSupabaseListing(editingListingId))
       .then((editable) => {
         if (!active || !editable) {
           return;
@@ -312,6 +317,12 @@ export function SellWizardScreen() {
           submitToModeration
         };
 
+        if (pineEnabled) {
+          const listing = await savePineListing({ ...payload, listingId: editingListingId ?? createdId.current },
+            id => { createdId.current = id; }, uploadedFiles.current);
+          router.push(`/listings/${listing.id}`);
+          return;
+        }
         const listing = editingListingId
           ? await updateSupabaseListingFromDraft({ ...payload, listingId: editingListingId })
           : await createSupabaseListingFromDraft(payload);
@@ -363,7 +374,7 @@ export function SellWizardScreen() {
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <Badge variant="secondary">{editingListingId ? "Редактирование объявления" : "Создание объявления"}</Badge>
-              <CardTitle className="mt-3 text-2xl">{editingListingId ? "Редактирование объявления" : "Соберите карточку для модерации"}</CardTitle>
+              <CardTitle className="mt-3 text-2xl">{editingListingId ? "Редактирование объявления" : pineEnabled ? "Создайте объявление" : "Соберите карточку для модерации"}</CardTitle>
             </div>
             <div className="w-full md:w-72">
               <div className="flex justify-between text-xs font-semibold text-muted-foreground">
@@ -411,7 +422,7 @@ export function SellWizardScreen() {
                 <label className="flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed bg-background p-6 text-center">
                   <UploadCloud className="h-8 w-8 text-primary" />
                   <span className="mt-2 font-semibold">Загрузить фото</span>
-                  <span className="text-sm text-muted-foreground">До 10 изображений, можно менять порядок</span>
+                  <span className="text-sm text-muted-foreground">{pineEnabled && editingListingId ? "До 10 изображений" : "До 10 изображений, можно менять порядок"}</span>
                   <input className="sr-only" type="file" accept="image/*" multiple onChange={(event) => handleFiles(event.target.files)} />
                 </label>
                 {errors.imageUrls ? <span className="text-xs text-destructive">{errors.imageUrls}</span> : null}
@@ -420,8 +431,8 @@ export function SellWizardScreen() {
                     <div key={`${url}-${index}`} className="rounded-lg border bg-background p-2">
                       <div className="aspect-square rounded-md bg-cover bg-center" style={{ backgroundImage: `url(${url})` }} />
                       <div className="mt-2 grid grid-cols-2 gap-2">
-                        <Button variant="outline" size="sm" onClick={() => movePhoto(index, -1)}>←</Button>
-                        <Button variant="outline" size="sm" onClick={() => movePhoto(index, 1)}>→</Button>
+                        <Button variant="outline" size="sm" disabled={pineEnabled && (editingListingId !== null || saving)} onClick={() => movePhoto(index, -1)}>←</Button>
+                        <Button variant="outline" size="sm" disabled={pineEnabled && (editingListingId !== null || saving)} onClick={() => movePhoto(index, 1)}>→</Button>
                       </div>
                     </div>
                   ))}
@@ -529,12 +540,12 @@ export function SellWizardScreen() {
         <div className="hidden md:block" />
           <Button variant="outline" disabled={saving} onClick={() => void save(false)}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {editingListingId ? "Сохранить изменения" : "Сохранить черновик"}
+            {editingListingId && !pineEnabled ? "Сохранить изменения" : "Сохранить черновик"}
           </Button>
         {step === steps.length - 1 ? (
           <Button disabled={saving} onClick={() => void save(true)}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Отправить на модерацию
+            {pineEnabled ? "Опубликовать" : "Отправить на модерацию"}
           </Button>
         ) : (
           <Button onClick={nextStep}>

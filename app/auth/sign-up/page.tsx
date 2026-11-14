@@ -1,3 +1,4 @@
+import { pineEnabled } from "@/lib/pine/mode";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AuthCard } from "@/features/auth/components/auth-card";
