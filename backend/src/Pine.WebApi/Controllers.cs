@@ -68,22 +68,33 @@ public sealed class CatalogController(PineDb db) : ControllerBase
         var q = db.Listings.AsNoTracking();
         if (mine) { if (Actor is null) return Unauthorized(); q = q.Where(x => x.SellerId == Actor); }
         else q = q.Where(x => x.Status == "published" || x.Status == "reserved");
-        if (!string.IsNullOrWhiteSpace(query)) { var term = query.Trim().ToLower(); q = q.Where(x => x.Title.ToLower().Contains(term) || x.Description.ToLower().Contains(term)); }
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var term = SearchPattern(query);
+            q = q.Where(x => EF.Functions.ILike(EF.Functions.Collate(x.Title, "pg_unicode_fast"), term, "\\")
+                || EF.Functions.ILike(EF.Functions.Collate(x.Description, "pg_unicode_fast"), term, "\\"));
+        }
         if (categoryId.HasValue) q = q.Where(x => x.CategoryId == categoryId);
         if (minPrice.HasValue) q = q.Where(x => x.Price >= minPrice);
         if (maxPrice.HasValue) q = q.Where(x => x.Price <= maxPrice);
         if (condition is not null) q = q.Where(x => x.Condition == condition);
-        if (!string.IsNullOrWhiteSpace(location)) q = q.Where(x => x.Location.ToLower().Contains(location.ToLower()));
+        if (!string.IsNullOrWhiteSpace(location))
+        {
+            var term = SearchPattern(location);
+            q = q.Where(x => EF.Functions.ILike(EF.Functions.Collate(x.Location, "pg_unicode_fast"), term, "\\"));
+        }
         var total = await q.CountAsync(ct);
         var sorted = sort switch { "price_low" => q.OrderBy(x => x.Price).ThenBy(x => x.Id), "price_high" => q.OrderByDescending(x => x.Price).ThenBy(x => x.Id), _ => q.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id) };
-        return Ok(new { items = await sorted.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct), total, page, pageSize });
+        var items = await sorted.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        return Ok(new { items, total, page, pageSize, covers = await Covers(items, ct) });
     }
     [HttpGet("listings/{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken ct)
     {
         var listing = await db.Listings.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (listing is null || !ListingRules.CanRead(listing, Actor)) return NotFound();
-        return Ok(new { listing, images = await db.Media.Where(x => x.ListingId == id).OrderBy(x => x.Position).Select(x => new { x.Id, x.Position, url = "/api/media/" + x.Id }).ToListAsync(ct) });
+        var seller = await db.Users.Where(u => u.Id == listing.SellerId).Select(u => new { u.DisplayName }).SingleAsync(ct);
+        return Ok(new { listing, seller, images = await db.Media.Where(x => x.ListingId == id).OrderBy(x => x.Position).Select(x => new { x.Id, x.Position, url = "/api/media/" + x.Id }).ToListAsync(ct) });
     }
     [Authorize, HttpPost("listings")]
     public async Task<IActionResult> Create(ListingRequest input, CancellationToken ct)
@@ -138,7 +149,8 @@ public sealed class CatalogController(PineDb db) : ControllerBase
                 join l in db.Listings on f.ListingId equals l.Id
                 where l.Status == "published" || l.Status == "reserved" || l.SellerId == Actor
                 select l;
-        return Ok(new { items = await q.AsNoTracking().OrderBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct), total = await q.CountAsync(ct), page, pageSize });
+        var items = await q.AsNoTracking().OrderBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        return Ok(new { items, total = await q.CountAsync(ct), page, pageSize, covers = await Covers(items, ct) });
     }
     [Authorize, HttpPut("favorites/{id:guid}")]
     public async Task<IActionResult> Favorite(Guid id, CancellationToken ct)
@@ -158,6 +170,19 @@ public sealed class CatalogController(PineDb db) : ControllerBase
         if (item is not null) { db.Favorites.Remove(item); await db.SaveChangesAsync(ct); }
         return NoContent();
     }
+    private static string SearchPattern(string value) =>
+        "%" + value.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
+
+    private async Task<Dictionary<Guid, string>> Covers(List<Listing> items, CancellationToken ct)
+    {
+        var ids = items.Select(x => x.Id).ToArray();
+        var covers = await db.Media.Where(m => ids.Contains(m.ListingId))
+            .GroupBy(m => m.ListingId)
+            .Select(g => new { Id = g.Key, Cover = g.OrderBy(m => m.Position).ThenBy(m => m.Id).Select(m => m.Id).First() })
+            .ToListAsync(ct);
+        return covers.ToDictionary(x => x.Id, x => $"/api/media/{x.Cover}");
+    }
+
     private async Task<bool> Valid(ListingRequest input, CancellationToken ct) => ListingRules.Conditions.Contains(input.Condition)
         && input.Title.Trim().Length >= 8 && input.Description.Trim().Length >= 30 && input.Location.Trim().Length >= 2
         && decimal.Round(input.Price, 2) == input.Price && await db.Categories.AnyAsync(x => x.Id == input.CategoryId, ct);
