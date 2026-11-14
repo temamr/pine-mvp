@@ -12,6 +12,9 @@ public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options
     public DbSet<Media> Media => Set<Media>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<EventLog> Events => Set<EventLog>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<HiddenConversation> HiddenConversations => Set<HiddenConversation>();
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<User>().HasIndex(x => x.Email).IsUnique();
@@ -32,6 +35,19 @@ public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options
         b.Entity<Media>().HasIndex(x => new { x.ListingId, x.Position });
         b.Entity<Media>().HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId);
         b.Entity<Job>().HasIndex(x => new { x.Status, x.NextRunAt, x.LeaseUntil });
+        b.Entity<Conversation>().HasIndex(x => new { x.ListingId, x.BuyerId }).IsUnique();
+        b.Entity<Conversation>().HasIndex(x => new { x.BuyerId, x.CreatedAt });
+        b.Entity<Conversation>().HasIndex(x => new { x.SellerId, x.CreatedAt });
+        b.Entity<Conversation>().HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId);
+        b.Entity<Conversation>().HasOne<User>().WithMany().HasForeignKey(x => x.BuyerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Conversation>().HasOne<User>().WithMany().HasForeignKey(x => x.SellerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ChatMessage>().HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId);
+        b.Entity<ChatMessage>().HasOne<User>().WithMany().HasForeignKey(x => x.SenderId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ChatMessage>().HasIndex(x => new { x.ConversationId, x.CreatedAt, x.Id });
+        b.Entity<ChatMessage>().Property(x => x.Text).HasMaxLength(4000);
+        b.Entity<HiddenConversation>().HasKey(x => new { x.ConversationId, x.UserId });
+        b.Entity<HiddenConversation>().HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId);
+        b.Entity<HiddenConversation>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
         b.Entity<EventLog>().HasIndex(x => new { x.EntityId, x.CreatedAt });
     }
     public void Record(string name, Guid entity, Guid actor) => Events.Add(new EventLog { Name = name, EntityId = entity, ActorId = actor });

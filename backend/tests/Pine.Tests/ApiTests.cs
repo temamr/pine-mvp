@@ -115,4 +115,52 @@ public sealed class ApiTests(ApiFixture app) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/openapi/v1.json")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/api/categories")).StatusCode);
     }
+
+    [Fact]
+    public async Task BuyerAndSellerCanChatAndHideTheirOwnConversation()
+    {
+        using var seller = await app.Actor();
+        using var buyer = await app.Actor();
+        using var stranger = await app.Actor();
+        var create = await seller.PostAsJsonAsync("/api/listings", Draft());
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var listingId = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var input = new { listingId };
+        Assert.Equal(HttpStatusCode.NotFound, (await buyer.PostAsJsonAsync("/api/conversations", input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await seller.PostAsync($"/api/listings/{listingId}/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await seller.PostAsJsonAsync("/api/conversations", input)).StatusCode);
+        var started = await buyer.PostAsJsonAsync("/api/conversations", input);
+        Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+        var id = (await started.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var repeated = await buyer.PostAsJsonAsync("/api/conversations", input);
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        Assert.Equal(id, (await repeated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        var url = $"/api/conversations/{id}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await buyer.PostAsJsonAsync(url + "/messages", new { text = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsJsonAsync(url + "/messages", new { text = "Hello" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(url + "/messages")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await buyer.PostAsJsonAsync(url + "/messages", new { text = " Still available? " })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await seller.PostAsJsonAsync(url + "/messages", new { text = "Yes" })).StatusCode);
+        var messages = await seller.GetFromJsonAsync<JsonElement>(url + "/messages?pageSize=1");
+        Assert.Equal("Yes", messages[0].GetProperty("text").GetString());
+        var earlier = await buyer.GetFromJsonAsync<JsonElement>(url + "/messages?page=2&pageSize=1");
+        Assert.Equal("Still available?", earlier[0].GetProperty("text").GetString());
+
+        using var form = new MultipartFormDataContent();
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+        using var bytes = new ByteArrayContent(png);
+        bytes.Headers.ContentType = new("image/png");
+        form.Add(bytes, "file", "photo.png");
+        var uploaded = await seller.PostAsync(url + "/images", form);
+        Assert.Equal(HttpStatusCode.Created, uploaded.StatusCode);
+        var messageId = (await uploaded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var imagePath = url + "/images/" + messageId;
+        Assert.Equal(png, await buyer.GetByteArrayAsync(imagePath));
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(imagePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PutAsync(url + "/hidden", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await buyer.PutAsync(url + "/hidden", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await buyer.PutAsync(url + "/hidden", null)).StatusCode);
+        Assert.Equal(0, (await buyer.GetFromJsonAsync<JsonElement>("/api/conversations")).GetArrayLength());
+        Assert.Equal(1, (await seller.GetFromJsonAsync<JsonElement>("/api/conversations")).GetArrayLength());
+    }
 }
