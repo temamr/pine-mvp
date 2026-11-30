@@ -35,7 +35,7 @@ public sealed class HiddenConversation
 }
 
 [ApiController, Authorize, Route("api/conversations")]
-public sealed class ChatController(PineDb db) : ControllerBase
+public sealed class ChatController(PineDb db, MarketplaceOutbox outbox) : ControllerBase
 {
     private Guid Actor => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private IQueryable<Conversation> Accessible => db.Conversations
@@ -97,7 +97,6 @@ public sealed class ChatController(PineDb db) : ControllerBase
     [HttpPost("{id:guid}/messages")]
     public async Task<IActionResult> Send(Guid id, SendChatMessage input, CancellationToken ct)
     {
-        if (!await Accessible.AnyAsync(c => c.Id == id, ct)) return NotFound();
         var message = new ChatMessage { ConversationId = id, SenderId = Actor, Text = input.Text.Trim() };
         return await Save(message, ct);
     }
@@ -149,6 +148,12 @@ public sealed class ChatController(PineDb db) : ControllerBase
 
     private async Task<IActionResult> Save(ChatMessage message, CancellationToken ct)
     {
+        var participants = await Accessible.AsNoTracking().Where(c => c.Id == message.ConversationId)
+            .Select(c => new { c.BuyerId, c.SellerId, c.ListingId }).SingleOrDefaultAsync(ct);
+        if (participants is null) return NotFound();
+
+        var recipient = participants.BuyerId == Actor ? participants.SellerId : participants.BuyerId;
+        await outbox.Enqueue("message.sent", message.Id, message.ConversationId, participants.ListingId, Actor, recipient, ct);
         db.ChatMessages.Add(message);
         db.Record("message.sent", message.Id, Actor);
         await db.SaveChangesAsync(ct);

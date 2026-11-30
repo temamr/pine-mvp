@@ -12,6 +12,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    environment:
+      RABBITMQ_DEFAULT_USER: pine
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in backend/.env}
+    ports: ["127.0.0.1:55672:5672", "127.0.0.1:15672:15672"]
+    volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
   migrate:
     build: {context: ., dockerfile: src/Pine.WebApi/Dockerfile}
     image: pine-webapi:dev
@@ -29,10 +41,14 @@ services:
       ConnectionStrings__Database: ${ConnectionStrings__Database:?Run scripts/init-env.sh}
       Jwt__Key: ${Jwt__Key:?Run scripts/init-env.sh}
       Media__Root: /media
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: pine
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in backend/.env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
     volumes: ["media:/media"]
     depends_on:
       migrate: {condition: service_completed_successfully}
+      rabbitmq: {condition: service_healthy}
   worker:
     build: {context: ., dockerfile: src/Pine.Worker/Dockerfile}
     image: pine-worker:dev
@@ -48,3 +64,4 @@ services:
 volumes:
   postgres-data:
   media:
+  rabbitmq-data:

@@ -1,3 +1,4 @@
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -19,6 +20,7 @@ public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options
     public DbSet<Offer> Offers => Set<Offer>();
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.AddTransactionalOutboxEntities();
         b.Entity<User>().HasIndex(x => x.Email).IsUnique();
         b.Entity<User>().Property(x => x.Email).HasMaxLength(254);
         b.Entity<User>().Property(x => x.DisplayName).HasMaxLength(60);

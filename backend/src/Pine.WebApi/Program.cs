@@ -11,6 +11,7 @@ builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://0.0.0.0:80");
 builder.AddPineHosting("Pine.WebApi");
 builder.Services.AddDbContext<PineDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings__Database is required")));
+builder.Services.AddMarketplaceOutbox(builder.Configuration);
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealth>("postgres");
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();

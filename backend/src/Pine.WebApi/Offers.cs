@@ -35,7 +35,7 @@ public sealed record PriceRequest(
     decimal Amount);
 
 [ApiController, Authorize, Route("api/conversations/{conversationId:guid}/offers")]
-public sealed class OffersController(PineDb db) : ControllerBase
+public sealed class OffersController(PineDb db, MarketplaceOutbox outbox) : ControllerBase
 {
     private Guid Actor => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -98,7 +98,10 @@ public sealed class OffersController(PineDb db) : ControllerBase
             Currency = listing.Currency
         };
         db.Offers.Add(offer);
-        db.Record(previousId.HasValue ? "offer.countered" : "offer.created", offer.Id, Actor);
+        var eventType = previousId.HasValue ? "offer.countered" : "offer.created";
+        var recipient = conversation.BuyerId == Actor ? conversation.SellerId : conversation.BuyerId;
+        db.Record(eventType, offer.Id, Actor);
+        await outbox.Enqueue(eventType, offer.Id, conversationId, listing.Id, Actor, recipient, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return StatusCode(StatusCodes.Status201Created, offer);
@@ -131,13 +134,16 @@ public sealed class OffersController(PineDb db) : ControllerBase
             };
             db.Deals.Add(deal);
             db.Record("deal.reserved", deal.Id, Actor);
+            await outbox.Enqueue("deal.reserved", deal.Id, conversationId, listing.Id, Actor, offer.SenderId, ct);
             listing.Status = "reserved";
             listing.UpdatedAt = DateTimeOffset.UtcNow;
             await db.Offers.Where(o => o.Id != offerId && o.Status == "open"
                 && db.Conversations.Any(c => c.Id == o.ConversationId && c.ListingId == listing.Id))
                 .ExecuteUpdateAsync(set => set.SetProperty(o => o.Status, "declined"), ct);
         }
-        db.Record(accept ? "offer.accepted" : "offer.declined", offer.Id, Actor);
+        var eventType = accept ? "offer.accepted" : "offer.declined";
+        db.Record(eventType, offer.Id, Actor);
+        await outbox.Enqueue(eventType, offer.Id, conversationId, listing.Id, Actor, offer.SenderId, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return await Resolution(offer, ct);
