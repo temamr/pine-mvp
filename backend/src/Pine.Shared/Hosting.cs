@@ -20,7 +20,7 @@ public static class Hosting
         builder.Services.AddHealthChecks();
         builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(service))
             .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation()
-                .AddSource("Pine").AddOtlpExporter());
+                .AddSource("Pine", "MassTransit", "Npgsql").AddOtlpExporter());
     }
     public static void UsePineHosting(this WebApplication app)
     {

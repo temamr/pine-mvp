@@ -11,6 +11,7 @@ public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options
     public DbSet<Listing> Listings => Set<Listing>();
     public DbSet<Favorite> Favorites => Set<Favorite>();
     public DbSet<Media> Media => Set<Media>();
+    public DbSet<Pine.Shared.Notification> Notifications => Set<Pine.Shared.Notification>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<EventLog> Events => Set<EventLog>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
@@ -38,6 +39,8 @@ public sealed class PineDb(DbContextOptions<PineDb> options) : DbContext(options
         b.Entity<Favorite>().HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId);
         b.Entity<Media>().HasIndex(x => new { x.ListingId, x.Position });
         b.Entity<Media>().HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId);
+        b.Entity<Pine.Shared.Notification>().HasIndex(x => new { x.UserId, x.CreatedAt });
+        b.Entity<Pine.Shared.Notification>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
         b.Entity<Job>().HasIndex(x => new { x.Status, x.NextRunAt, x.LeaseUntil });
         b.Entity<Conversation>().HasIndex(x => new { x.ListingId, x.BuyerId }).IsUnique();
         b.Entity<Conversation>().HasIndex(x => new { x.BuyerId, x.CreatedAt });

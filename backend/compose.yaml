@@ -54,7 +54,14 @@ services:
     image: pine-worker:dev
     ports: ["127.0.0.1:5081:80"]
     environment:
+      ConnectionStrings__Database: ${ConnectionStrings__Database:?Run scripts/init-env.sh}
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: pine
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in backend/.env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      rabbitmq: {condition: service_healthy}
   realtime:
     build: {context: ., dockerfile: src/Pine.Realtime/Dockerfile}
     image: pine-realtime:dev

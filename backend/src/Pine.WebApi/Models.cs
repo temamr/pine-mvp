@@ -54,6 +54,8 @@ public sealed class Job
     public DateTimeOffset NextRunAt { get; set; } = DateTimeOffset.UtcNow;
     public string? LeaseOwner { get; set; }
     public DateTimeOffset? LeaseUntil { get; set; }
+    public string? NotificationPayload { get; set; }
+    public string? TraceParent { get; set; }
 }
 public sealed class EventLog
 {

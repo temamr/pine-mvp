@@ -11,7 +11,7 @@ using Pine.WebApi;
 using Xunit;
 namespace Pine.Tests;
 
-public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
+public class ApiFixture : WebApplicationFactory<PineDb>, IAsyncLifetime
 {
     public string Database { get; } = "pine_test_" + Guid.NewGuid().ToString("N");
     public string MediaRoot { get; } = Path.Combine(Path.GetTempPath(), "pine-media-" + Guid.NewGuid().ToString("N"));
