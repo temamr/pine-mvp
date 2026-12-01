@@ -16,41 +16,53 @@ import {
   subscribeToSupabaseNotifications,
   type SupabaseNotificationsData
 } from "@/features/notifications/lib/supabase-notifications";
+import {
+  fetchPineNotifications,
+  markAllPineNotificationsRead,
+  markPineNotificationRead,
+  subscribeToPineNotifications
+} from "@/features/notifications/lib/pine-notifications";
+import { pineEnabled } from "@/lib/pine/mode";
 import { formatRelativeDate } from "@/lib/utils/format";
 import { notificationTypeLabel } from "@/lib/utils/labels";
 
 export function SupabaseNotificationsScreen() {
   const { toast } = useToast();
-  const [data, setData] = React.useState<SupabaseNotificationsData>({
+  const [data, setData] = React.useState<SupabaseNotificationsData & { unreadCount?: number }>({
     userId: null,
     notifications: []
   });
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState<string | null>(null);
 
+  const revision = React.useRef(0);
   const load = React.useCallback(async () => {
-    setLoading(true);
+    const currentRevision = ++revision.current;
 
     try {
-      setData(await fetchSupabaseNotifications());
+      const snapshot = await (pineEnabled ? fetchPineNotifications() : fetchSupabaseNotifications());
+      if (revision.current === currentRevision) setData(snapshot);
     } catch (error) {
       toast({
         title: "Уведомления не загрузились",
         description: error instanceof Error ? error.message : "Попробуйте еще раз."
       });
     } finally {
-      setLoading(false);
+      if (revision.current === currentRevision) setLoading(false);
     }
   }, [toast]);
 
   React.useEffect(() => {
     void load();
+    return () => { revision.current++; };
   }, [load]);
 
   React.useEffect(() => {
     if (!data.userId) {
       return;
     }
+
+    if (pineEnabled) return subscribeToPineNotifications(() => void load());
 
     return subscribeToSupabaseNotifications(data.userId, (notification) => {
       setData((current) => ({
@@ -59,14 +71,20 @@ export function SupabaseNotificationsScreen() {
       }));
       toast({ title: notification.title, description: notification.body });
     });
-  }, [data.userId, toast]);
+  }, [data.userId, load, toast]);
 
-  const unreadCount = data.notifications.filter((notification) => !notification.readAt).length;
+  const unreadCount = data.unreadCount ?? data.notifications.filter((notification) => !notification.readAt).length;
 
   async function markRead(notificationId: string) {
     setBusy(notificationId);
 
     try {
+      if (pineEnabled) {
+        await markPineNotificationRead(notificationId);
+        await load();
+        return;
+      }
+
       const notification = await markSupabaseNotificationRead(notificationId);
       setData((current) => ({
         ...current,
@@ -90,6 +108,13 @@ export function SupabaseNotificationsScreen() {
     setBusy("all");
 
     try {
+      if (pineEnabled) {
+        await markAllPineNotificationsRead();
+        await load();
+        toast({ title: "Все уведомления прочитаны" });
+        return;
+      }
+
       await markAllSupabaseNotificationsRead(data.userId);
       const readAt = new Date().toISOString();
       setData((current) => ({

@@ -81,3 +81,23 @@ Readiness проверяет наличие таблиц и состояние �
 `/metrics` содержит `tasks_pending_total`, длительность обработки задач
 и счётчики завершений и ошибок. Фоновые задачи хранят ссылку на trace
 consumer, чтобы связать обработку после записи в БД с исходным событием.
+
+## Pine.Realtime
+
+WebAPI возвращает последние 100 уведомлений и общий счётчик непрочитанных
+через `GET /api/notifications`. `PUT /api/notifications/{id}/read`
+отмечает одно, `PUT /api/notifications/read` — все уведомления аккаунта.
+Получатель определяется по JWT.
+
+После коммита PostgreSQL посылает идентификатор получателя в канал
+`pine_notifications_changed`. Pine.Realtime подписывается через `LISTEN`
+и вызывает `NotificationsChanged` только у подключений этого аккаунта.
+Клиент загружает историю через WebAPI при подключении и после сигнала.
+После восстановления подписки на PostgreSQL сервис просит подключённых
+клиентов перечитать историю. История хранится в PostgreSQL.
+
+SignalR использует Long Polling с ожиданием до 10 секунд через прокси
+Next.js. Браузер передаёт серверную cookie, прокси передаёт JWT в
+`Authorization`. WebAPI и Realtime используют общий ключ, issuer и audience.
+В Compose Realtime слушает `http://localhost:5082`. Для другого адреса
+задайте `PINE_REALTIME_URL` в окружении Next.js.

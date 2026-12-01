@@ -26,6 +26,7 @@ import { PINE_BRAND } from "@/lib/theme";
 
 import { pineEnabled } from "@/lib/pine/mode";
 import { pine } from "@/lib/pine/api";
+import { fetchPineNotifications, subscribeToPineNotifications } from "@/features/notifications/lib/pine-notifications";
 import { usePineProfile } from "@/lib/pine/session";
 
 export function Header() {
@@ -113,6 +114,29 @@ export function Header() {
     };
   }, [configured, userId]);
 
+  React.useEffect(() => {
+    if (!pineEnabled || !userId) return;
+
+    let active = true;
+    let revision = 0;
+    async function refresh() {
+      const current = ++revision;
+      try {
+        const { unreadCount } = await fetchPineNotifications();
+        if (active && current === revision) setUnreadNotifications(unreadCount);
+      } catch {
+        // Keep the last count while the API is reconnecting.
+      }
+    }
+
+    const unsubscribe = subscribeToPineNotifications(() => void refresh());
+    void refresh();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [userId]);
+
   async function signOut() {
     if (pineEnabled) {
       try {
@@ -195,7 +219,7 @@ export function Header() {
           </Link>
         </Button>
 
-        {!pineEnabled && <Button asChild variant="ghost" size="icon" aria-label="Уведомления" className="relative">
+        <Button asChild variant="ghost" size="icon" aria-label="Уведомления" className="relative">
           <Link href="/notifications">
             <Bell className="h-5 w-5" />
             {unreadNotifications ? (
@@ -204,7 +228,7 @@ export function Header() {
               </Badge>
             ) : null}
           </Link>
-        </Button>}
+        </Button>
 
         {configured && !loading && !user ? (
           <Button asChild variant="outline">

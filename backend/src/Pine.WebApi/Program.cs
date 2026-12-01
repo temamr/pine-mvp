@@ -1,9 +1,7 @@
 using System.Diagnostics;
-using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Pine.Shared;
 using Pine.WebApi;
 var builder = WebApplication.CreateBuilder(args);
@@ -16,17 +14,7 @@ builder.Services.AddHealthChecks().AddCheck<DatabaseHealth>("postgres");
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
-    o.TokenValidationParameters = new TokenValidationParameters
-    {
-        ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TokenService.Key(builder.Configuration))),
-        ValidateIssuer = true,
-        ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "pine",
-        ValidateAudience = true,
-        ValidAudience = builder.Configuration["Jwt:Audience"] ?? "pine-api",
-        ValidateLifetime = true,
-        ClockSkew = TimeSpan.FromSeconds(10)
-    });
+    o.TokenValidationParameters = PineJwt.Validation(builder.Configuration));
 builder.Services.AddAuthorization();
 builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
 builder.Services.AddOpenApi();

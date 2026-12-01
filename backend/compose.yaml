@@ -67,7 +67,11 @@ services:
     image: pine-realtime:dev
     ports: ["127.0.0.1:5082:80"]
     environment:
+      ConnectionStrings__Database: ${ConnectionStrings__Database:?Run scripts/init-env.sh}
+      Jwt__Key: ${Jwt__Key:?Run scripts/init-env.sh}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    depends_on:
+      migrate: {condition: service_completed_successfully}
 volumes:
   postgres-data:
   media:

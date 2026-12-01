@@ -4,12 +4,12 @@ import { pineEnabled } from "@/lib/pine/mode";
 const cookie = "pine_session";
 const id = "[0-9a-f-]{36}";
 const routes: Record<string, string[]> = {
-  GET: ["profile", "categories", "listings", `listings/${id}`, `media/${id}`, "favorites", "conversations",
+  GET: ["notifications", "realtime/notifications", "profile", "categories", "listings", `listings/${id}`, `media/${id}`, "favorites", "conversations",
     `conversations/${id}/(messages|offers)`, `conversations/${id}/images/${id}`],
-  POST: ["auth/(login|register)", "listings", `listings/${id}/(publish|images)`, "conversations",
+  POST: ["realtime/notifications(/negotiate)?", "auth/(login|register)", "listings", `listings/${id}/(publish|images)`, "conversations",
     `conversations/${id}/(messages|images|offers)`, `conversations/${id}/offers/${id}/(counter|accept|decline)`],
-  PUT: ["profile", `(listings|favorites)/${id}`],
-  DELETE: [`(listings|favorites)/${id}`]
+  PUT: [`notifications/(${id}/)?read`, "profile", `(listings|favorites)/${id}`],
+  DELETE: ["realtime/notifications", `(listings|favorites)/${id}`]
 };
 
 async function request(req: NextRequest, { params }: { params: { path: string[] } }) {
@@ -49,8 +49,12 @@ async function request(req: NextRequest, { params }: { params: { path: string[] 
   }
 
   try {
-    const origin = process.env.PINE_API_URL ?? "http://127.0.0.1:5080";
-    const upstream = await fetch(new URL(`/api/${path}${req.nextUrl.search}`, origin), options);
+    const realtime = path.startsWith("realtime/");
+    const origin = realtime
+      ? process.env.PINE_REALTIME_URL ?? "http://127.0.0.1:5082"
+      : process.env.PINE_API_URL ?? "http://127.0.0.1:5080";
+    const upstreamPath = realtime ? path.replace(/^realtime\//, "/hubs/") : `/api/${path}`;
+    const upstream = await fetch(new URL(upstreamPath + req.nextUrl.search, origin), options);
     if (auth && upstream.ok) {
       const { accessToken, expiresAt } = await upstream.json() as { accessToken: string; expiresAt: string };
       const res = new NextResponse(null, { status: 204 });
