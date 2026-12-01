@@ -9,13 +9,16 @@ using Prometheus;
 using Serilog;
 using Serilog.Context;
 using Serilog.Formatting.Compact;
+using Serilog.Events;
 namespace Pine.Shared;
 
 public static class Hosting
 {
     public static void AddPineHosting(this WebApplicationBuilder builder, string service)
     {
-        builder.Host.UseSerilog((_, log) => log.Enrich.FromLogContext()
+        builder.Host.UseSerilog((_, log) => log.MinimumLevel.Override("Microsoft.AspNetCore.Hosting.Diagnostics", LogEventLevel.Warning)
+            .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning)
+            .Enrich.FromLogContext()
             .Enrich.WithProperty("service", service).WriteTo.Console(new RenderedCompactJsonFormatter()));
         builder.Services.AddHealthChecks();
         builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(service))

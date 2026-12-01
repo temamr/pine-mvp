@@ -2,6 +2,7 @@ using Pine.WebApi;
 using Xunit;
 namespace Pine.Tests;
 
+[Trait("Category", "Unit")]
 public class RulesTests
 {
     [Theory]

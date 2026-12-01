@@ -18,9 +18,11 @@ services:
       RABBITMQ_DEFAULT_USER: pine
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in backend/.env}
     ports: ["127.0.0.1:55672:5672", "127.0.0.1:15672:15672"]
-    volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./observability/rabbitmq-plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "gosu", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -44,7 +46,7 @@ services:
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: pine
       RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in backend/.env}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     volumes: ["media:/media"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -58,7 +60,7 @@ services:
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: pine
       RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in backend/.env}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     depends_on:
       migrate: {condition: service_completed_successfully}
       rabbitmq: {condition: service_healthy}
@@ -69,9 +71,20 @@ services:
     environment:
       ConnectionStrings__Database: ${ConnectionStrings__Database:?Run scripts/init-env.sh}
       Jwt__Key: ${Jwt__Key:?Run scripts/init-env.sh}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     depends_on:
       migrate: {condition: service_completed_successfully}
+  jaeger:
+    image: jaegertracing/jaeger:2.10.0
+    environment:
+      JAEGER_LISTEN_HOST: 0.0.0.0
+    ports: ["127.0.0.1:16686:16686"]
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+
 volumes:
   postgres-data:
   media:

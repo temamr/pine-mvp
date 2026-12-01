@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Pine.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class NotificationContentTests
 {
     [Theory]

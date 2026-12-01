@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: pine-migrate-
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: pine-webapi:dev
+          imagePullPolicy: Never
+          args: [--migrate]
+          env:
+            - name: ConnectionStrings__Database
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: ConnectionStrings__Database
+            - name: Jwt__Key
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: Jwt__Key

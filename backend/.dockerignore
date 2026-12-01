@@ -8,3 +8,6 @@ README.md
 docs
 k8s
 scripts
+.env.*
+compose*.yaml
+observability

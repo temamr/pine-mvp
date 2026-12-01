@@ -1,0 +1,103 @@
+name: Pine CI and local Kubernetes deployment
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_images:
+        description: Publish images to GHCR after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pine-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: pine
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: postgres
+        ports: ["55433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pine -d postgres"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 20
+    env:
+      PINE_TEST_DATABASE: Host=127.0.0.1;Port=55433;Database=postgres;Username=pine;Password=ci-only
+      PINE_MINIKUBE_PROFILE: pine-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Frontend build and lint
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          NEXT_PUBLIC_DATA_SOURCE=pine npm run build
+      - name: Backend build, format and tests
+        run: make -C backend check
+      - name: Install Minikube
+        run: |
+          url=https://storage.googleapis.com/minikube/releases/v1.37.0/minikube-linux-amd64
+          curl --fail --location --silent --show-error "$url" -o /tmp/minikube
+          curl --fail --location --silent --show-error "$url.sha256" -o /tmp/minikube.sha256
+          echo "$(cat /tmp/minikube.sha256)  /tmp/minikube" | sha256sum --check
+          sudo install -m 755 /tmp/minikube /usr/local/bin/minikube
+      - name: Build images and deploy to Minikube
+        run: |
+          minikube start -p "$PINE_MINIKUBE_PROFILE" --driver=docker --container-runtime=containerd --kubernetes-version=v1.34.0
+          make -C backend init
+          make -C backend minikube-deploy
+      - name: Verify the deployed notification flow
+        run: |
+          minikube -p "$PINE_MINIKUBE_PROFILE" kubectl -- --context "$PINE_MINIKUBE_PROFILE" -n pine port-forward service/webapi 5080:80 &
+          api_forward=$!
+          minikube -p "$PINE_MINIKUBE_PROFILE" kubectl -- --context "$PINE_MINIKUBE_PROFILE" -n pine port-forward service/realtime 5082:80 &
+          realtime_forward=$!
+          trap 'kill "$api_forward" "$realtime_forward"' EXIT
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:5080/health/ready
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:5082/health/ready
+          node backend/scripts/smoke-notifications.cjs
+      - name: Diagnostics
+        if: failure()
+        run: minikube -p "$PINE_MINIKUBE_PROFILE" kubectl -- --context "$PINE_MINIKUBE_PROFILE" -n pine get pods,events
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_images && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Push verified revision to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image_root="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for app in WebApi Worker Realtime; do
+            image="$image_root/pine-${app,,}:$GITHUB_SHA"
+            docker build --file "backend/src/Pine.$app/Dockerfile" --tag "$image" backend
+            docker push "$image"
+          done
