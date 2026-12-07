@@ -72,6 +72,9 @@ spec:
             requests:
               cpu: 50m
               memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
           volumeMounts:
             - name: media
               mountPath: /media
@@ -145,6 +148,9 @@ spec:
             requests:
               cpu: 50m
               memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
 ---
 apiVersion: v1
 kind: Service
@@ -207,3 +213,6 @@ spec:
             requests:
               cpu: 50m
               memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi

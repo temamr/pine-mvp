@@ -1,0 +1,14 @@
+services:
+  frontend:
+    build:
+      context: ..
+      dockerfile: backend/frontend.Dockerfile
+    environment:
+      PINE_API_URL: http://webapi
+      PINE_REALTIME_URL: http://realtime
+      PINE_FRONTEND_ORIGIN: "${PINE_FRONTEND_ORIGIN:-http://localhost:13006}"
+    ports: ["127.0.0.1:13006:3000"]
+    depends_on:
+      webapi: {condition: service_started}
+      realtime: {condition: service_started}
+    restart: unless-stopped
