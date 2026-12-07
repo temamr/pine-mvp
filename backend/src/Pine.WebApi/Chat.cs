@@ -74,10 +74,21 @@ public sealed class ChatController(PineDb db, MarketplaceOutbox outbox) : Contro
     public async Task<IActionResult> List(CancellationToken ct, int page = 1, int pageSize = 20)
     {
         if (!ValidPage(page, pageSize)) return BadRequest();
+        var actor = Actor;
         var items = await Accessible.AsNoTracking()
-            .Where(c => !db.HiddenConversations.Any(h => h.ConversationId == c.Id && h.UserId == Actor))
+            .Where(c => !db.HiddenConversations.Any(h => h.ConversationId == c.Id && h.UserId == actor))
             .OrderByDescending(c => c.CreatedAt).ThenBy(c => c.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(c => new
+            {
+                c.Id,
+                c.ListingId,
+                c.BuyerId,
+                c.SellerId,
+                c.CreatedAt,
+                counterpartName = db.Users.Where(u => u.Id == (c.BuyerId == actor ? c.SellerId : c.BuyerId))
+                    .Select(u => u.DisplayName).FirstOrDefault()
+            }).ToListAsync(ct);
         return Ok(items);
     }
 
