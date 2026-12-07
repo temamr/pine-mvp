@@ -3,7 +3,7 @@ global:
 scrape_configs:
   - job_name: pine
     static_configs:
-      - targets: ["webapi:80", "worker:80", "realtime:80"]
+      - targets: ["webapi:80", "accounts:80", "catalog:80", "conversations:80", "notifications:80", "worker:80", "realtime:80"]
   - job_name: rabbitmq
     metrics_path: /metrics/per-object
     static_configs:

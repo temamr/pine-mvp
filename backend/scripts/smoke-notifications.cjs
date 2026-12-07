@@ -6,11 +6,12 @@ const webapi = process.env.SMOKE_API_URL ?? "http://127.0.0.1:5080";
 const realtime = process.env.SMOKE_REALTIME_URL ?? "http://127.0.0.1:5082";
 const hubUrl = new URL("/hubs/notifications", realtime);
 
-async function call(path, { method = "GET", data, token, traceparent } = {}) {
+async function call(path, { method = "GET", data, token, traceparent, correlationId } = {}) {
   const response = await fetch(new URL(`/api/${path}`, webapi), {
     method,
     headers: {
       ...(traceparent ? { traceparent } : {}),
+      ...(correlationId ? { "X-Correlation-ID": correlationId } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(data ? { "Content-Type": "application/json" } : {})
     },
@@ -18,6 +19,7 @@ async function call(path, { method = "GET", data, token, traceparent } = {}) {
     signal: AbortSignal.timeout(10000)
   });
   assert.ok(response.ok, `${method} ${path} returned ${response.status}`);
+  if (correlationId) assert.equal(response.headers.get("X-Correlation-ID"), correlationId);
   return response.status === 204 ? undefined : response.json();
 }
 
@@ -81,7 +83,8 @@ async function run() {
     let before = stream.mark();
     const traceId = randomUUID().replaceAll("-", "");
     await buyer(`conversations/${thread.id}/messages`, {
-      method: "POST", data: { text: "Доступно?" }, traceparent: `00-${traceId}-0123456789abcdef-01`
+      method: "POST", data: { text: "Доступно?" }, traceparent: `00-${traceId}-0123456789abcdef-01`,
+      correlationId: randomUUID()
     });
     await stream.waitForChange(before);
     const notifications = await seller("notifications");

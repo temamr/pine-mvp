@@ -25,5 +25,9 @@ if ! pine wait --for=condition=complete "$migration" --timeout=180s; then
   exit 1
 fi
 pine apply -f k8s/apps.yaml
-pine rollout restart deployment/webapi deployment/worker deployment/realtime
-for app in webapi worker realtime; do pine rollout status "deployment/$app" --timeout=240s; done
+for app in accounts catalog conversations notifications worker realtime webapi; do
+  pine rollout restart "deployment/$app"
+done
+for app in accounts catalog conversations notifications worker realtime webapi; do
+  pine rollout status "deployment/$app" --timeout=240s
+done

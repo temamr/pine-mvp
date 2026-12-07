@@ -1,3 +1,12 @@
+x-pine-api-env: &pine-api-env
+  ConnectionStrings__Database: ${ConnectionStrings__Database:?Run scripts/init-env.sh}
+  Jwt__Key: ${Jwt__Key:?Run scripts/init-env.sh}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+x-pine-api: &pine-api
+  image: pine-webapi:dev
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -40,17 +49,41 @@ services:
     image: pine-webapi:dev
     ports: ["127.0.0.1:5080:80"]
     environment:
-      ConnectionStrings__Database: ${ConnectionStrings__Database:?Run scripts/init-env.sh}
-      Jwt__Key: ${Jwt__Key:?Run scripts/init-env.sh}
+      Pine__Role: Gateway
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    depends_on:
+      accounts: {condition: service_started}
+      catalog: {condition: service_started}
+      conversations: {condition: service_started}
+      notifications: {condition: service_started}
+  accounts:
+    <<: *pine-api
+    environment:
+      <<: *pine-api-env
+      Pine__Role: Accounts
+  catalog:
+    <<: *pine-api
+    environment:
+      <<: *pine-api-env
+      Pine__Role: Catalog
       Media__Root: /media
+    volumes: ["media:/media"]
+  conversations:
+    <<: *pine-api
+    environment:
+      <<: *pine-api-env
+      Pine__Role: Conversations
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: pine
       RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in backend/.env}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-    volumes: ["media:/media"]
     depends_on:
       migrate: {condition: service_completed_successfully}
       rabbitmq: {condition: service_healthy}
+  notifications:
+    <<: *pine-api
+    environment:
+      <<: *pine-api-env
+      Pine__Role: Notifications
   worker:
     build: {context: ., dockerfile: src/Pine.Worker/Dockerfile}
     image: pine-worker:dev

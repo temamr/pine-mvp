@@ -27,13 +27,70 @@ spec:
         app: webapi
     spec:
       automountServiceAccountToken: false
-      securityContext:
-        fsGroup: 1654
       containers:
         - name: webapi
           image: pine-webapi:dev
           imagePullPolicy: Never
           env:
+            - name: Pine__Role
+              value: Gateway
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://jaeger:4317"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 80
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: accounts
+spec:
+  selector:
+    app: accounts
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accounts
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: accounts
+  template:
+    metadata:
+      labels:
+        app: accounts
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: accounts
+          image: pine-webapi:dev
+          imagePullPolicy: Never
+          env:
+            - name: Pine__Role
+              value: Accounts
             - name: ConnectionStrings__Database
               valueFrom:
                 secretKeyRef:
@@ -46,15 +103,75 @@ spec:
                 secretKeyRef:
                   name: pine-secrets
                   key: Jwt__Key
-            - name: RabbitMq__Host
-              value: "rabbitmq"
-            - name: RabbitMq__Username
-              value: "pine"
-            - name: RabbitMq__Password
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 80
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog
+spec:
+  selector:
+    app: catalog
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: catalog
+  template:
+    metadata:
+      labels:
+        app: catalog
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1654
+      containers:
+        - name: catalog
+          image: pine-webapi:dev
+          imagePullPolicy: Never
+          env:
+            - name: Pine__Role
+              value: Catalog
+            - name: ConnectionStrings__Database
               valueFrom:
                 secretKeyRef:
                   name: pine-secrets
-                  key: RABBITMQ_PASSWORD
+                  key: ConnectionStrings__Database
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://jaeger:4317"
+            - name: Jwt__Key
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: Jwt__Key
             - name: Media__Root
               value: "/media"
           readinessProbe:
@@ -82,6 +199,149 @@ spec:
         - name: media
           persistentVolumeClaim:
             claimName: media
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: conversations
+spec:
+  selector:
+    app: conversations
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: conversations
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: conversations
+  template:
+    metadata:
+      labels:
+        app: conversations
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: conversations
+          image: pine-webapi:dev
+          imagePullPolicy: Never
+          env:
+            - name: Pine__Role
+              value: Conversations
+            - name: ConnectionStrings__Database
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: ConnectionStrings__Database
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://jaeger:4317"
+            - name: Jwt__Key
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: Jwt__Key
+            - name: RabbitMq__Host
+              value: "rabbitmq"
+            - name: RabbitMq__Username
+              value: "pine"
+            - name: RabbitMq__Password
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: RABBITMQ_PASSWORD
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 80
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifications
+spec:
+  selector:
+    app: notifications
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifications
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: notifications
+  template:
+    metadata:
+      labels:
+        app: notifications
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: notifications
+          image: pine-webapi:dev
+          imagePullPolicy: Never
+          env:
+            - name: Pine__Role
+              value: Notifications
+            - name: ConnectionStrings__Database
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: ConnectionStrings__Database
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://jaeger:4317"
+            - name: Jwt__Key
+              valueFrom:
+                secretKeyRef:
+                  name: pine-secrets
+                  key: Jwt__Key
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 80
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
 ---
 apiVersion: v1
 kind: Service
