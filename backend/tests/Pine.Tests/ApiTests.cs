@@ -35,10 +35,10 @@ public class ApiFixture : WebApplicationFactory<PineDb>, IAsyncLifetime
         using (var scope = Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<PineDb>().Database.EnsureDeletedAsync();
         await DisposeAsync(); if (Directory.Exists(MediaRoot)) Directory.Delete(MediaRoot, true);
     }
-    public async Task<HttpClient> Actor()
+    public async Task<HttpClient> Actor(string displayName = "Test User")
     {
         var client = CreateClient();
-        var response = await client.PostAsJsonAsync("/api/auth/register", new { email = Guid.NewGuid() + "@example.test", password = "Test-password-123!", displayName = "Test User" });
+        var response = await client.PostAsJsonAsync("/api/auth/register", new { email = Guid.NewGuid() + "@example.test", password = "Test-password-123!", displayName });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var data = await response.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new("Bearer", data.GetProperty("accessToken").GetString()); return client;
@@ -213,6 +213,35 @@ public sealed class ApiTests(ApiFixture app) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Conflict, (await seller.DeleteAsync($"/api/listings/{listing}")).StatusCode);
         var history = await buyer.GetFromJsonAsync<JsonElement>(url);
         Assert.Equal(3, history.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task ConversationListReturnsOnlyTheCounterpartDisplayNameForEachParticipant()
+    {
+        using var seller = await app.Actor("Seller from Pine");
+        using var buyer = await app.Actor("Buyer from Pine");
+        using var stranger = await app.Actor("Independent user");
+        var listing = await CreatedId(await seller.PostAsJsonAsync("/api/listings", Draft()));
+        Assert.Equal(HttpStatusCode.NoContent, (await seller.PostAsync($"/api/listings/{listing}/publish", null)).StatusCode);
+        var conversation = await CreatedId(await buyer.PostAsJsonAsync("/api/conversations", new { listingId = listing }));
+
+        const string endpoint = "/api/conversations?page=1&pageSize=50";
+        var sellerList = await seller.GetFromJsonAsync<JsonElement[]>(endpoint);
+        var buyerList = await buyer.GetFromJsonAsync<JsonElement[]>(endpoint);
+        var sellerRow = Assert.Single(sellerList!);
+        var buyerRow = Assert.Single(buyerList!);
+        Assert.Equal(conversation, sellerRow.GetProperty("id").GetGuid());
+        Assert.Equal(conversation, buyerRow.GetProperty("id").GetGuid());
+        Assert.Equal("Buyer from Pine", sellerRow.GetProperty("counterpartName").GetString());
+        Assert.Equal("Seller from Pine", buyerRow.GetProperty("counterpartName").GetString());
+        Assert.False(sellerRow.TryGetProperty("email", out _));
+        Assert.False(buyerRow.TryGetProperty("email", out _));
+        Assert.Empty((await stranger.GetFromJsonAsync<JsonElement[]>(endpoint))!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await buyer.GetAsync("/api/conversations?pageSize=101")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await seller.PutAsync($"/api/conversations/{conversation}/hidden", null)).StatusCode);
+        Assert.Empty((await seller.GetFromJsonAsync<JsonElement[]>(endpoint))!);
+        Assert.Single((await buyer.GetFromJsonAsync<JsonElement[]>(endpoint))!);
     }
 
     private static async Task<Guid> CreatedId(HttpResponseMessage response)
