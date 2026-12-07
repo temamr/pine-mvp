@@ -3,6 +3,12 @@ const { randomUUID } = require("node:crypto");
 const { chromium } = require(process.env.PINE_PLAYWRIGHT_MODULE || "playwright");
 
 const baseURL = process.env.SMOKE_SITE_URL || "http://localhost:13006";
+const httpCredentials = process.env.PINE_PREVIEW_PASSWORD ? {
+  username: process.env.PINE_PREVIEW_USER || "pine-demo",
+  password: process.env.PINE_PREVIEW_PASSWORD,
+  origin: new URL(baseURL).origin,
+  send: "always"
+} : undefined;
 const demoOnly = process.argv.includes("--prepare-demo");
 const suffix = randomUUID().slice(0, 8);
 const title = demoOnly ? "Ноутбук Pine — демонстрация" : `Камера Pine ${suffix}`;
@@ -13,7 +19,7 @@ const photo = process.env.PINE_DEMO_PHOTO || {
 };
 
 async function register(browser, role, displayName) {
-  const account = await browser.newContext({ baseURL, viewport: { width: 1440, height: 1000 } });
+  const account = await browser.newContext({ baseURL, httpCredentials, viewport: { width: 1440, height: 1000 } });
   const page = await account.newPage();
   const email = `${role}.${suffix}@example.test`;
   const password = `Pine-${randomUUID().slice(0, 12)}!`;
@@ -96,7 +102,14 @@ async function run() {
     await buyerInbox.getByRole("heading", { name: "Товар в резерве", exact: true }).waitFor();
     await buyer.page.goto(listing);
     await buyer.page.getByText("В резерве", { exact: true }).first().waitFor();
-    const anon = await browser.newContext({ baseURL });
+    if (httpCredentials) {
+      const outside = await browser.newContext({ baseURL });
+      const gate = await outside.request.get("/");
+      assert.equal(gate.status(), 401);
+      assert.match(gate.headers()["www-authenticate"], /^Basic /);
+      await outside.close();
+    }
+    const anon = await browser.newContext({ baseURL, httpCredentials });
     const deny = await anon.request.post("/api/pine/realtime/notifications/negotiate?negotiateVersion=1", {
       headers: { origin: baseURL }
     });
